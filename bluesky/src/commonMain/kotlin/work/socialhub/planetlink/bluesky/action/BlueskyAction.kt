@@ -228,6 +228,28 @@ internal fun notificationRequestLimit(
     }
 }
 
+/**
+ * getPosts に渡す通知対象の投稿 URI を集める。
+ *
+ * follow 通知の reasonSubject は starter pack の URI を指すことがあり、
+ * getPosts は投稿以外の URI を 1 つでも受け取るとバッチ全体を 500 で
+ * 失敗させる。そのため、マッパーが対象として実際に読む投稿だけを返す。
+ */
+internal fun notificationPostUris(
+    notifications: List<NotificationListNotificationsNotification>,
+): List<String> {
+    return notifications.mapNotNull { notification ->
+        when (BlueskyNotificationType.of(notification.reason)) {
+            BlueskyNotificationType.LIKE,
+            BlueskyNotificationType.REPOST -> notification.reasonSubject
+            BlueskyNotificationType.MENTION,
+            BlueskyNotificationType.REPLY,
+            BlueskyNotificationType.QUOTE -> notification.uri
+            else -> null
+        }
+    }.distinct()
+}
+
 internal fun truncateNotificationsAtBoundary(
     notifications: List<NotificationListNotificationsNotification>,
     boundaryUri: String,
@@ -2025,16 +2047,7 @@ class BlueskyAction(
             // 投稿を取得
             // (いいね/リポストは対象の投稿を、
             //  メンション/返信/引用は通知自体が投稿を示す)
-            val subjects = model.notifications!!
-                .flatMap { notification ->
-                    listOfNotNull(
-                        notification.reasonSubject,
-                        notification.uri.takeIf {
-                            BlueskyNotificationType.isPostReason(notification.reason)
-                        },
-                    )
-                }
-                .distinct()
+            val subjects = notificationPostUris(model.notifications!!)
 
             val results = Mapper.notifications(
                 model.notifications!!,
