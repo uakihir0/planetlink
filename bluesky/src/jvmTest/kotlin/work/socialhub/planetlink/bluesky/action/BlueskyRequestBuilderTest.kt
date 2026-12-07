@@ -1,6 +1,7 @@
 package work.socialhub.planetlink.bluesky.action
 
 import work.socialhub.kbsky.auth.BearerTokenAuthProvider
+import work.socialhub.kbsky.model.app.bsky.actor.ActorDefsProfileView
 import work.socialhub.kbsky.model.app.bsky.notification.NotificationListNotificationsNotification
 import work.socialhub.planetlink.bluesky.model.BlueskyPaging
 import work.socialhub.planetlink.model.Account
@@ -136,6 +137,95 @@ class BlueskyRequestBuilderTest {
         }
 
         assertEquals(100, notificationRequestLimit(paging, 5))
+    }
+
+    private fun notification(
+        uri: String,
+        reason: String,
+        reasonSubject: String? = null,
+    ) = NotificationListNotificationsNotification(
+        uri = uri,
+        cid = "cid-$uri",
+        author = ActorDefsProfileView(
+            did = "did:plc:sender",
+            handle = "sender.example.com",
+        ),
+        reason = reason,
+        reasonSubject = reasonSubject,
+        indexedAt = "2026-01-01T00:00:00.000Z",
+    )
+
+    @Test
+    fun notificationPostUris_usesTheSubjectOfLikesAndReposts() {
+        val liked = "at://did:plc:me/app.bsky.feed.post/liked"
+        val reposted = "at://did:plc:me/app.bsky.feed.post/reposted"
+        val notifications = listOf(
+            notification(
+                uri = "at://did:plc:sender/app.bsky.feed.like/like",
+                reason = "like",
+                reasonSubject = liked,
+            ),
+            notification(
+                uri = "at://did:plc:sender/app.bsky.feed.repost/repost",
+                reason = "repost",
+                reasonSubject = reposted,
+            ),
+        )
+
+        assertEquals(
+            listOf(liked, reposted),
+            notificationPostUris(notifications),
+        )
+    }
+
+    @Test
+    fun notificationPostUris_usesTheNotificationUriForPostReasons() {
+        val notifications = listOf("mention", "reply", "quote").map { reason ->
+            notification(
+                uri = "at://did:plc:sender/app.bsky.feed.post/$reason",
+                reason = reason,
+                reasonSubject = "at://did:plc:me/app.bsky.graph.starterpack/ignored",
+            )
+        }
+
+        assertEquals(
+            notifications.map { it.uri },
+            notificationPostUris(notifications),
+        )
+    }
+
+    @Test
+    fun notificationPostUris_ignoresAStarterPackFollowSubject() {
+        // A follow notification can carry the starter pack it came from as its
+        // subject. getPosts rejects that URI and fails the whole batch.
+        val notifications = listOf(
+            notification(
+                uri = "at://did:plc:sender/app.bsky.graph.follow/follow",
+                reason = "follow",
+                reasonSubject = "at://did:plc:me/app.bsky.graph.starterpack/pack",
+            ),
+        )
+
+        assertEquals(emptyList(), notificationPostUris(notifications))
+    }
+
+    @Test
+    fun notificationPostUris_deduplicatesRepeatedPosts() {
+        val post = "at://did:plc:me/app.bsky.feed.post/shared"
+        val notifications = listOf(
+            notification(
+                uri = "at://did:plc:a/app.bsky.feed.like/1",
+                reason = "like",
+                reasonSubject = post,
+            ),
+            notification(
+                uri = "at://did:plc:b/app.bsky.feed.like/2",
+                reason = "like",
+                reasonSubject = post,
+            ),
+        )
+
+        assertEquals(listOf(post), notificationPostUris(notifications))
     }
 
     @Test
